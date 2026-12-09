@@ -1,3 +1,4 @@
+
 import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
 
@@ -38,22 +39,16 @@ type ChatMessage = {
 
 export async function POST(request: Request) {
   try {
-    // 1. Check the API key
     const apiKey = process.env.GEMINI_API_KEY;
 
     if (!apiKey) {
       console.error("HerLoop chat: GEMINI_API_KEY is missing.");
-
       return NextResponse.json(
         { error: "The AI service is not configured yet." },
         { status: 503 }
       );
     }
 
-    // 2. Create the Gemini client
-    const ai = new GoogleGenAI({ apiKey });
-
-    // 3. Read the request body
     let body: { messages?: unknown };
 
     try {
@@ -67,7 +62,6 @@ export async function POST(request: Request) {
 
     const messages = body.messages;
 
-    // 4. Validate the messages
     if (
       !Array.isArray(messages) ||
       messages.length === 0 ||
@@ -79,36 +73,65 @@ export async function POST(request: Request) {
       );
     }
 
-    const validMessages = messages.filter(
-      (message): message is ChatMessage =>
-        message !== null &&
-        typeof message === "object" &&
-        "role" in message &&
-        "text" in message &&
-        ((message as ChatMessage).role === "user" ||
-          (message as ChatMessage).role === "model") &&
-        typeof (message as ChatMessage).text === "string" &&
-        (message as ChatMessage).text.trim().length > 0 &&
-        (message as ChatMessage).text.length <= 2000
-    );
+    const validMessages: ChatMessage[] = [];
+    let invalidMessageCount = 0;
+
+    for (const message of messages) {
+      if (
+        message === null ||
+        typeof message !== "object" ||
+        !("role" in message) ||
+        !("text" in message)
+      ) {
+        invalidMessageCount++;
+        continue;
+      }
+
+      const item = message as Record<string, unknown>;
+
+      if (
+        (item.role !== "user" && item.role !== "model") ||
+        typeof item.text !== "string" ||
+        item.text.trim().length === 0 ||
+        item.text.length > 2000
+      ) {
+        invalidMessageCount++;
+        continue;
+      }
+
+      validMessages.push({
+        role: item.role,
+        text: item.text.trim(),
+      });
+    }
 
     if (
-      validMessages.length !== messages.length ||
-      validMessages[validMessages.length - 1]?.role !== "user"
+      validMessages.length === 0 ||
+      validMessages[validMessages.length - 1].role !== "user"
     ) {
+      console.error("HerLoop chat: Message validation failed.", {
+        receivedCount: messages.length,
+        validCount: validMessages.length,
+        invalidCount: invalidMessageCount,
+        lastRole: validMessages[validMessages.length - 1]?.role ?? "none",
+      });
+
       return NextResponse.json(
-        { error: "Please check your message and try again." },
+        {
+          error:
+            "Your message could not be processed. Please start a new message and try again.",
+        },
         { status: 400 }
       );
     }
 
-    // 5. Prepare conversation content
+    const ai = new GoogleGenAI({ apiKey });
+
     const contents = validMessages.map((message) => ({
       role: message.role,
       parts: [{ text: message.text }],
     }));
 
-    // 6. Try the primary model, then a fallback for temporary errors
     let response;
 
     try {
@@ -147,7 +170,6 @@ export async function POST(request: Request) {
       });
     }
 
-    // 7. Check the response
     const reply = response.text?.trim();
 
     if (!reply) {
@@ -159,7 +181,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // 8. Return the reply
     return NextResponse.json({ reply });
   } catch (error: unknown) {
     if (error instanceof Error) {

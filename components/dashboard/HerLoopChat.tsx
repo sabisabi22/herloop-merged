@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -21,19 +22,33 @@ const suggestions = [
   "How can I manage stress during exams?",
 ];
 
+const MAX_HISTORY_MESSAGES = 10;
+
 export default function HerLoopChat() {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "model",
-      text: "Hi! 💗 I'm HerLoop Guide. Ask me about wellbeing, learning, scholarships, or personal development.",
+      text: "Hi! 💗 I'm HerLoop Guide. Ask me about wellbeing, learning, scholarships, career development, or personal growth.",
     },
   ]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<Message[]>(messages);
+  const busyRef = useRef(false);
+  const lastFailedMessageRef = useRef("");
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
 
   useEffect(() => {
     if (open) {
@@ -42,47 +57,88 @@ export default function HerLoopChat() {
         block: "end",
       });
     }
-  }, [messages, busy, open]);
+  }, [messages, busy, open, error]);
 
   async function sendMessage(text = input) {
     const trimmed = text.trim();
-    if (!trimmed || busy) return;
 
-    const nextMessages: Message[] = [
-      ...messages,
+    if (!trimmed || busyRef.current) return;
+
+    if (trimmed.length > 2000) {
+      setError("Please keep your message under 2000 characters.");
+      return;
+    }
+
+    busyRef.current = true;
+    setBusy(true);
+    setError("");
+    setInput("");
+    lastFailedMessageRef.current = trimmed;
+
+    const currentMessages = messagesRef.current;
+
+    const conversation: Message[] = [
+      ...currentMessages,
       { role: "user", text: trimmed },
     ];
 
-    setMessages(nextMessages);
-    setInput("");
-    setError("");
-    setBusy(true);
+    messagesRef.current = conversation;
+    setMessages(conversation);
 
     try {
+      // Include recent history and always put the current user message last.
+      const previousHistory = currentMessages
+        .filter((message) => message.text.trim().length > 0)
+        .slice(-(MAX_HISTORY_MESSAGES - 1));
+
+      const history: Message[] = [
+        ...previousHistory,
+        { role: "user", text: trimmed },
+      ];
+
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: nextMessages
-            .slice(-10)
-            .map(({ role, text }) => ({ role, text })),
-        }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ messages: history }),
       });
 
-      const data = await response.json();
+      let data: { reply?: unknown; error?: unknown };
+
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error(
+          `The server returned an invalid response (${response.status}). Please try again.`
+        );
+      }
 
       if (!response.ok) {
-        throw new Error(data.error || "Unable to get a response.");
+        console.error("HerLoop chat request failed:", {
+          status: response.status,
+          error: data.error,
+        });
+
+        throw new Error(
+          typeof data.error === "string"
+            ? data.error
+            : `Request failed (${response.status}). Please try again.`
+        );
       }
 
       if (typeof data.reply !== "string" || !data.reply.trim()) {
         throw new Error("No response received. Please try again.");
       }
 
-      setMessages((previous) => [
-        ...previous,
-        { role: "model", text: data.reply },
-      ]);
+      const updatedMessages: Message[] = [
+        ...messagesRef.current,
+        { role: "model", text: data.reply.trim() },
+      ];
+
+      messagesRef.current = updatedMessages;
+      setMessages(updatedMessages);
+      lastFailedMessageRef.current = "";
     } catch (err) {
       setError(
         err instanceof Error
@@ -90,13 +146,35 @@ export default function HerLoopChat() {
           : "Something went wrong. Please try again."
       );
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
+  function retryLastMessage() {
+    const failedMessage = lastFailedMessageRef.current;
+
+    if (!failedMessage || busyRef.current) return;
+
+    // Remove the failed message before sending it again.
+    const current = messagesRef.current;
+    const lastIndex = current.length - 1;
+
+    if (
+      lastIndex >= 0 &&
+      current[lastIndex].role === "user" &&
+      current[lastIndex].text === failedMessage
+    ) {
+      const previousMessages = current.slice(0, lastIndex);
+      messagesRef.current = previousMessages;
+      setMessages(previousMessages);
+    }
+
+    void sendMessage(failedMessage);
+  }
+
   return (
     <>
-      {/* Floating launcher */}
       <button
         type="button"
         onClick={() => setOpen((previous) => !previous)}
@@ -104,11 +182,11 @@ export default function HerLoopChat() {
         aria-expanded={open}
         style={{
           position: "fixed",
-          right: "24px",
-          bottom: "24px",
+          right: 24,
+          bottom: 24,
           zIndex: 9999,
-          width: "60px",
-          height: "60px",
+          width: 60,
+          height: 60,
           borderRadius: "50%",
           border: "3px solid white",
           background: "linear-gradient(135deg, #e83e8c, #8950c9)",
@@ -123,36 +201,34 @@ export default function HerLoopChat() {
         {open ? <X size={26} /> : <MessageCircle size={27} />}
       </button>
 
-      {/* Chat window */}
       {open && (
         <section
           role="dialog"
           aria-label="HerLoop Guide chat"
           style={{
             position: "fixed",
-            right: "20px",
-            bottom: "96px",
+            right: 20,
+            bottom: 96,
             zIndex: 9998,
             width: "min(390px, calc(100vw - 24px))",
             height: "min(620px, calc(100dvh - 125px))",
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
-            borderRadius: "26px",
+            borderRadius: 26,
             border: "1px solid #f0d5f0",
             background: "#ffffff",
             boxShadow: "0 16px 50px rgba(74, 35, 86, 0.22)",
             fontFamily: "inherit",
           }}
         >
-          {/* Header */}
           <header
             style={{
               flexShrink: 0,
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              padding: "16px",
+              padding: 16,
               background: "linear-gradient(120deg, #fce4ef, #eee4ff)",
               borderBottom: "1px solid #f0d5f0",
             }}
@@ -185,6 +261,7 @@ export default function HerLoopChat() {
                 >
                   HerLoop Guide
                 </h2>
+
                 <p
                   style={{
                     margin: "4px 0 0",
@@ -194,6 +271,7 @@ export default function HerLoopChat() {
                 >
                   Your learning and wellbeing companion
                 </p>
+
                 <p
                   style={{
                     margin: "5px 0 0",
@@ -223,7 +301,6 @@ export default function HerLoopChat() {
             </button>
           </header>
 
-          {/* Messages */}
           <div
             style={{
               flex: 1,
@@ -301,7 +378,6 @@ export default function HerLoopChat() {
                       lineHeight: 1.7,
                       overflowWrap: "anywhere",
                       whiteSpace: "pre-wrap",
-                      wordBreak: "normal",
                     }}
                   >
                     {message.text}
@@ -323,7 +399,9 @@ export default function HerLoopChat() {
               >
                 <LoaderCircle
                   size={17}
-                  style={{ animation: "herloop-spin 1s linear infinite" }}
+                  style={{
+                    animation: "herloop-spin 1s linear infinite",
+                  }}
                 />
                 HerLoop Guide is thinking...
               </div>
@@ -382,17 +460,10 @@ export default function HerLoopChat() {
                 }}
               >
                 {error}
+
                 <button
                   type="button"
-                  onClick={() => {
-                    const lastUserMessage = [...messages]
-                      .reverse()
-                      .find((message) => message.role === "user");
-
-                    if (lastUserMessage) {
-                      void sendMessage(lastUserMessage.text);
-                    }
-                  }}
+                  onClick={retryLastMessage}
                   disabled={busy}
                   style={{
                     display: "block",
@@ -413,7 +484,6 @@ export default function HerLoopChat() {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Input area */}
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -424,7 +494,7 @@ export default function HerLoopChat() {
               display: "flex",
               alignItems: "center",
               gap: 9,
-              padding: "12px",
+              padding: 12,
               borderTop: "1px solid #f0dced",
               background: "#ffffff",
             }}
@@ -468,7 +538,8 @@ export default function HerLoopChat() {
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                cursor: busy || !input.trim() ? "not-allowed" : "pointer",
+                cursor:
+                  busy || !input.trim() ? "not-allowed" : "pointer",
               }}
             >
               <Send size={18} />

@@ -122,21 +122,28 @@ export default function Onboarding() {
     setAge(calculatedAge);
 
     try {
-      // Save the selected module to the user profile.
-      await saveField("selectedModules", moduleChoice);
+      // Save the selected module for the dashboard.
+      localStorage.setItem(
+        "herloop_selected_module",
+        moduleChoice
+      );
 
+      // Preserve the existing Firestore profile fields.
+      await saveField("selectedModules", moduleChoice);
       await saveField("dateOfBirth", dateOfBirth);
       await saveField("age", calculatedAge);
 
       if (calculatedAge < 18) {
-        // Keep the existing guardian approval requirement.
+        // Teens must request guardian approval.
         setStep("teenParent");
       } else {
         setStep("adultChoice");
       }
     } catch (e: unknown) {
       setError(
-        e instanceof Error ? e.message : "Something went wrong."
+        e instanceof Error
+          ? e.message
+          : "Something went wrong."
       );
     } finally {
       setBusy(false);
@@ -162,7 +169,9 @@ export default function Onboarding() {
       router.push("/waiting-approval");
     } catch (e: unknown) {
       setError(
-        e instanceof Error ? e.message : "Something went wrong."
+        e instanceof Error
+          ? e.message
+          : "Something went wrong."
       );
     } finally {
       setBusy(false);
@@ -183,7 +192,9 @@ export default function Onboarding() {
       setStep("healthPreferences");
     } catch (e: unknown) {
       setError(
-        e instanceof Error ? e.message : "Something went wrong."
+        e instanceof Error
+          ? e.message
+          : "Something went wrong."
       );
     } finally {
       setBusy(false);
@@ -196,7 +207,7 @@ export default function Onboarding() {
       return;
     }
 
-    if (!childName.trim() || !childAge) {
+    if (!childName.trim() || childAge === "") {
       setError("Please enter your child's name and age.");
       return;
     }
@@ -225,7 +236,9 @@ export default function Onboarding() {
       router.push("/dashboard");
     } catch (e: unknown) {
       setError(
-        e instanceof Error ? e.message : "Something went wrong."
+        e instanceof Error
+          ? e.message
+          : "Something went wrong."
       );
     } finally {
       setBusy(false);
@@ -331,7 +344,9 @@ export default function Onboarding() {
                   />
 
                   <ModuleCard
-                    selected={moduleChoice === "health_education"}
+                    selected={
+                      moduleChoice === "health_education"
+                    }
                     icon="✦"
                     title="Health + Education"
                     description="Everything in Health, plus learning resources, scholarships, eligibility details and career opportunities."
@@ -352,18 +367,13 @@ export default function Onboarding() {
                         "herloop_selected_module",
                         moduleChoice
                       );
-                    } catch (e) {
-                      console.error(
-                        "Unable to save selected module:",
-                        e
-                      );
-                      setError(
-                        "Could not save your module selection. Please check your browser settings and try again."
-                      );
-                      return;
-                    }
 
-                    setStep("dob");
+                      setStep("dob");
+                    } catch {
+                      setError(
+                        "Unable to save your module selection. Please try again."
+                      );
+                    }
                   }}
                 />
               </>
@@ -519,7 +529,16 @@ export default function Onboarding() {
                   You'll manage this profile as their guardian.
                 </p>
 
+                <label
+                  htmlFor="childName"
+                  className="mb-2 block text-sm font-semibold"
+                  style={{ color: COLORS.plum }}
+                >
+                  Child's name
+                </label>
+
                 <input
+                  id="childName"
                   value={childName}
                   onChange={(e) => setChildName(e.target.value)}
                   placeholder="Child's name"
@@ -527,7 +546,16 @@ export default function Onboarding() {
                   style={{ borderColor: COLORS.mist }}
                 />
 
+                <label
+                  htmlFor="childAge"
+                  className="mb-2 block text-sm font-semibold"
+                  style={{ color: COLORS.plum }}
+                >
+                  Child's age
+                </label>
+
                 <input
+                  id="childAge"
                   value={childAge}
                   onChange={(e) => setChildAge(e.target.value)}
                   type="number"
@@ -647,9 +675,9 @@ export default function Onboarding() {
                   className="mb-4 text-xs leading-5"
                   style={{ color: COLORS.plumSoft }}
                 >
-                  Your preferences should be changeable later. Health
-                  information is educational and does not replace
-                  professional care.
+                  Your preferences are private to your account and
+                  should be changeable later. Health information is
+                  educational and does not replace professional care.
                 </p>
 
                 <PrimaryButton
